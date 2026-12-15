@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare six NumPy and OpenCV image processing experiments on one synthetic test chart.">
+  <title>Image Processing Lab · Six experiments</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="gallery.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">NUMPY + OPENCV &nbsp; / &nbsp; 06 EXPERIMENTS</p>
+      <h1>Image Processing Lab</h1>
+      <p>Move the divider to see what changes. Every example uses the same generated test chart.</p>
+    </header>
+    <section aria-label="Choose an experiment" id="choices"></section>
+    <article>
+      <div>
+        <div id="comparison">
+          <img id="before" width="720" height="432" src="source.png" alt="Synthetic chart with a color ramp, rings and a frequency sweep">
+          <img id="after" width="720" height="432" src="mean.png" alt="Arithmetic grayscale result">
+          <i aria-hidden="true"></i>
+          <input type="range" min="0" max="100" value="50" id="split" aria-label="Width of original image as a percentage">
+        </div>
+        <div class="legend"><span>Original</span><span>Processed</span></div>
+      </div>
+      <div class="notes" aria-live="polite">
+        <span class="eyebrow" id="number">HW1</span>
+        <h2 id="title">Grayscale</h2>
+        <p id="explanation">The arithmetic mean weights red, green and blue equally.</p>
+        <code id="command"></code>
+        <a id="download" href="mean.png" download>Download result ↓</a>
+      </div>
+    </article>
+    <footer>
+      <p>To try your own images, run the Python CLI locally. This static gallery does not upload or process files in your browser.</p>
+      <a href="source.png" download>Download test chart ↓</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,56 +1,56 @@
-import numpy as np
+"""HW2: ordered dithering with the original 4×4 and 2×2 threshold maps."""
+
 import cv2
+import numpy as np
 
-file_name = input('Please enter the name of an image file : ')
-I = cv2.imread(file_name)
-I = cv2.cvtColor(I, cv2.COLOR_BGR2GRAY)
-I_prime = I.copy()
 
-D2 = np.array([
+BINARY = np.array([
     [0, 128, 32, 160],
     [192, 64, 224, 96],
     [48, 176, 16, 144],
-    [240, 112, 208, 80]
-])
-D = np.tile(D2, ((I.shape[0] // D2.shape[0]) + 1, (I.shape[1] // D2.shape[1]) + 1))
-D = D[:I.shape[0], :I.shape[1]]
+    [240, 112, 208, 80],
+], dtype=np.uint8)
+FOUR_LEVEL = np.array([[0, 56], [84, 28]], dtype=np.uint8)
 
-I_prime[I_prime > D] = 255
-I_prime[I_prime <= D] = 0
 
-'''
-resized = cv2.resize(I_prime, (128, 128), interpolation=cv2.INTER_AREA)
+def ordered_dither(gray, levels):
+    """Quantize each original pixel, then dither its remainder independently."""
+    if gray.ndim != 2 or gray.dtype != np.uint8:
+        raise ValueError("expected an 8-bit grayscale image")
+    if levels not in (2, 4):
+        raise ValueError("levels must be 2 or 4")
+    thresholds = BINARY if levels == 2 else FOUR_LEVEL
+    step = 255 // (levels - 1)
+    # Strided views avoid allocating a full-size repeated threshold image.
+    output = np.empty_like(gray)
+    rows, cols = thresholds.shape
+    for (i, j), threshold in np.ndenumerate(thresholds):
+        quotient, remainder = np.divmod(gray[i::rows, j::cols], step)
+        output[i::rows, j::cols] = (quotient + (remainder > threshold)) * step
+    return output
 
-with open('output.txt', 'w') as file:
-    for i in range(resized.shape[0]):
-        for j in range(resized.shape[1]):
-            if resized[i, j] >= 128:
-                print(' ', end='', file=file)
-            else:
-                print('.', end='', file=file)
-        print('', file=file)
-'''
 
-cv2.imshow('I', I)
-cv2.imshow("I'", I_prime)
-cv2.waitKey(0)
-cv2.destroyAllWindows()
+def ascii_art(binary, width):
+    """Convert a binary image to a text preview, allowing for tall glyphs."""
+    h, w = binary.shape
+    height = max(1, round(h * width / (2 * w)))
+    if height * width > 2_000_000:
+        raise ValueError("ASCII preview too large; reduce --ascii-width")
+    resized = cv2.resize(binary, (width, height), interpolation=cv2.INTER_AREA)
+    return "".join("".join(" " if v >= 128 else "." for v in row) + "\n" for row in resized)
 
-Q = I // 85
 
-D1 = np.array([
-    [0, 56],
-    [84, 28]
-])
-D = np.tile(D1, ((I.shape[0] // D1.shape[0]) + 1, (I.shape[1] // D1.shape[1]) + 1))
-D = D[:I.shape[0], :I.shape[1]]
+def process(image, options):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    return {"grayscale": gray, "binary": ordered_dither(gray, 2),
+            "four_level": ordered_dither(gray, 4)}
 
-I_prime[I_prime - 85 * Q > D] = 1
-I_prime[I_prime - 85 * Q <= D] = 0
-I_prime += Q
 
-I_prime *= 85
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
 
-cv2.imshow("I'", I_prime)
-cv2.waitKey(0)
-cv2.destroyAllWindows()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from image_lab import main
+
+    main("hw2", sys.modules[__name__])

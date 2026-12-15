@@ -1,53 +1,40 @@
+"""HW3: histogram equalization by grayscale intensity or luminance ratio."""
+
 import cv2
 import numpy as np
-import matplotlib.pyplot as plt
 
 
 def is_grayscale(img):
-    if len(img.shape) == 2:
+    if img.ndim == 2:
         return True
-    elif len(img.shape) == 3:
-        if np.all(img[:, :, 0] == img[:, :, 1]) and np.all(img[:, :, 0] == img[:, :, 2]):
-            return True
-    return False
+    return (img.ndim == 3 and img.shape[2] >= 3
+            and np.array_equal(img[..., 0], img[..., 1])
+            and np.array_equal(img[..., 0], img[..., 2]))
 
 
-file_name = input('Please enter the name of an image file : ')
-C = cv2.imread(file_name)
-
-if is_grayscale(C):
-    C = cv2.cvtColor(C, cv2.COLOR_BGR2GRAY)
-    C_prime = cv2.equalizeHist(C)
-else:
-    G = cv2.cvtColor(C, cv2.COLOR_BGR2GRAY)
-    G_prime = cv2.equalizeHist(G)
-    C_prime = C.astype(np.float64)
-
-    G[G == 0] = 1
-    ratio = G_prime / G
-
-    np.set_printoptions(threshold=np.inf)
-
-    for i in range(3):
-        C_prime[:, :, i] = C_prime[:, :, i] * ratio
-
-    C_prime[C_prime > 255] = 255
-    C_prime[C_prime < 0] = 0
-    C_prime = np.round(C_prime).astype(np.uint8)
+def equalize(image):
+    if image.ndim == 2:
+        return cv2.equalizeHist(image)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    target = cv2.equalizeHist(gray)
+    if is_grayscale(image):
+        return target
+    # Scaling all three channels by the same factor preserves their ratio
+    # until clipping. A zero-luminance pixel cannot be scaled by division.
+    ratio = np.divide(target, gray, out=np.zeros_like(gray, dtype=np.float64), where=gray != 0)
+    return np.rint(np.clip(image * ratio[..., None], 0, 255)).astype(np.uint8)
 
 
-cv2.imshow('Original Image', C)
-C_hist, C_bins = np.histogram(C, bins=256)
-plt.subplot(1, 2, 1)
-plt.title('Original')
-plt.bar(C_bins[:-1], C_hist, width=np.diff(C_bins))
+def process(image, options):
+    source = image[..., 0] if is_grayscale(image) else image
+    return {"original": source, "equalized": equalize(source)}
 
-cv2.imshow('Equalized Image', C_prime)
-C_prime_hist, C_prime_bins = np.histogram(C_prime, bins=256)
-plt.subplot(1, 2, 2)
-plt.title('Equalized')
-plt.bar(C_prime_bins[:-1], C_prime_hist, width=np.diff(C_prime_bins))
-plt.tight_layout()
-plt.show()
-cv2.waitKey(0)
-cv2.destroyAllWindows()
+
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from image_lab import main
+
+    main("hw3", sys.modules[__name__])

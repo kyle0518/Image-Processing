@@ -1,81 +1,84 @@
+"""HW5: inverse rotation with two manual samplers and OpenCV references."""
+
 import cv2
 import numpy as np
 
-img_size = (500, 500)
-img_center = (img_size[0] / 2, img_size[1] / 2)
 
-# create a black background image
-img = np.zeros(img_size, np.uint8)
-
-img = cv2.imread('duck.png')
-img = cv2.resize(img, img_size)
-img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-
-# create a white square in the center of the image
-# cv2.rectangle(img, (100, 100), (400, 400), (255, 255, 255), -1)
-
-# rotate function
-def rotate(image, size, degree, center, interpolation):
-
-    rotated_image = np.zeros(size, np.uint8)
-    radian = np.deg2rad(degree)
-
-    def tl2cen(cor):
-        return cor[0] - center[0], cor[1] - center[1]
-
-    def cen2tl(cor):
-        return cor[0] + center[0], cor[1] + center[1]
-
-    def transform(cor, r):
-        cor = tl2cen(cor)
-        cor = np.cos(r) * cor[0] + np.sin(r) * cor[1], -np.sin(r) * cor[0] + np.cos(r) * cor[1]
-        return cen2tl(cor)
-
-    def bilinear_interpolation(image, xf, yf):
-        x_left = int(np.floor(xf))
-        x_right = int(np.ceil(xf))
-        y_top = int(np.floor(yf))
-        y_bottom = int(np.ceil(yf))
-
-        if 0 <= x_left < size[0] and 0 <= x_right < size[0] and 0 <= y_top < size[1] and 0 <= y_bottom < size[1]:
-            alpha = xf - x_left
-            v_top = alpha * image[x_right][y_top] + (1 - alpha) * image[x_left][y_top]
-            v_bottom = alpha * image[x_right][y_bottom] + (1 - alpha) * image[x_left][y_bottom]
-            beta = yf - y_top
-            return beta * v_bottom + (1 - beta) * v_top
-        else:
-            return 0
-
-    original_coordinate = [[transform((i, j), radian) for j in range(size[1])] for i in range(size[0])]
-    for i in range(size[0]):
-        for j in range(size[1]):
-            x, y = original_coordinate[i][j]
-
-            if interpolation == 'neighbor':
-                x, y = int(np.round(x)), int(np.round(y))
-                if 0 <= x < size[0] and 0 <= y < size[1]:
-                    rotated_image[i, j] = image[x, y]
-            elif interpolation == 'bilinear':
-                rotated_image[i, j] = bilinear_interpolation(image, x, y)
-            else:
-                print('Interpolation Error.')
-                return
-    return rotated_image
+def _sample(image, x, y):
+    """Sample integer coordinates using a zero border, including at corners."""
+    h, w = image.shape
+    valid = (x >= 0) & (x < w) & (y >= 0) & (y < h)
+    values = np.zeros(x.shape, dtype=np.uint8)
+    values[valid] = image[y[valid], x[valid]]
+    return values
 
 
-rotated_nn = rotate(img, img_size, 30, img_center, 'neighbor')
-rotated_bl = rotate(img, img_size, 30, img_center, 'bilinear')
+def rotate(image, size, degree, center, interpolation, *, offset=(0, 0)):
+    """Rotate grayscale pixels CCW. size=(height, width); center, offset=(x, y)."""
+    if image.ndim != 2 or image.dtype != np.uint8:
+        raise ValueError("expected an 8-bit grayscale image")
+    if interpolation not in ("neighbor", "bilinear"):
+        raise ValueError("interpolation must be neighbor or bilinear")
+    if not np.isfinite(degree) or min(size) < 1:
+        raise ValueError("expected a finite angle and positive dimensions")
+    height, width = size
+    cx, cy = center
+    angle = np.deg2rad(degree % 360)
+    cos, sin = np.cos(angle), np.sin(angle)
+    result = np.empty(size, np.uint8)
+    # Map destination pixel centers back to the source. Stripes bound the
+    # temporary coordinate arrays instead of building one tuple per pixel.
+    dx = np.arange(width) - offset[0] - cx
+    for start in range(0, height, 128):
+        stop = min(start + 128, height)
+        dy = np.arange(start, stop)[:, None] - offset[1] - cy
+        x = cx + cos * dx - sin * dy
+        y = cy + sin * dx + cos * dy
+        if interpolation == "neighbor":
+            result[start:stop] = _sample(image, np.floor(x + .5).astype(int),
+                                         np.floor(y + .5).astype(int))
+            continue
+        left, top = np.floor(x).astype(int), np.floor(y).astype(int)
+        a, b = x - left, y - top
+        upper = (1 - a) * _sample(image, left, top) + a * _sample(image, left + 1, top)
+        lower = (1 - a) * _sample(image, left, top + 1) + a * _sample(image, left + 1, top + 1)
+        result[start:stop] = np.rint((1 - b) * upper + b * lower).astype(np.uint8)
+    return result
 
-cv2.imshow('Original', img)
-cv2.imshow('Rotation with neighbor interpolation', rotated_nn)
-cv2.imshow('Rotation with bilinear interpolation', rotated_bl)
 
-# define the rotation matrix and rotate the image by 30 degrees with neighbor interpolation
-M = cv2.getRotationMatrix2D(img_center, 30, 1)
-cv_rotated_nn = cv2.warpAffine(img, M, img_size, flags=cv2.INTER_NEAREST)
-cv_rotated_bl = cv2.warpAffine(img, M, img_size, flags=cv2.INTER_LINEAR)
+def rotation_geometry(shape, degree, expand):
+    if not np.isfinite(degree):
+        raise ValueError("angle must be finite")
+    height, width = shape
+    center = ((width - 1) / 2, (height - 1) / 2)
+    if not expand:
+        return shape, center, (0, 0)
+    theta = np.deg2rad(degree % 360)
+    c, s = abs(np.cos(theta)), abs(np.sin(theta))
+    # Exclude floating point residue at exact right angles.
+    out_h = int(np.ceil(round(height * c + width * s, 10)))
+    out_w = int(np.ceil(round(width * c + height * s, 10)))
+    offset = ((out_w - width) / 2, (out_h - height) / 2)
+    return (out_h, out_w), center, offset
 
-# display the rotated images made by OpenCV
-cv2.imshow('Rotation with neighbor interpolation by OpenCV', cv_rotated_nn)
-cv2.imshow('Rotation with bilinear interpolation by OpenCV', cv_rotated_bl)
-cv2.waitKey(0)
+
+def process(image, options):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    size, center, offset = rotation_geometry(gray.shape, options.angle, options.expand)
+    matrix = cv2.getRotationMatrix2D(center, options.angle % 360, 1)
+    matrix[:, 2] += offset
+    result = {"original": gray}
+    for name, flag in (("neighbor", cv2.INTER_NEAREST), ("bilinear", cv2.INTER_LINEAR)):
+        result[name] = rotate(gray, size, options.angle, center, name, offset=offset)
+        result["opencv_" + name] = cv2.warpAffine(gray, matrix, size[::-1], flags=flag)
+    return result
+
+
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from image_lab import main
+
+    main("hw5", sys.modules[__name__])
