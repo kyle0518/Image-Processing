@@ -1,4 +1,4 @@
-"""Run one exercise or compare all six, without requiring a GUI."""
+"""Apply image filters or compare all seven operations, without requiring a GUI."""
 
 import argparse
 import csv
@@ -12,33 +12,49 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parent
-LESSONS = {
-    "hw1": "Arithmetic grayscale",
-    "hw2": "Ordered dithering",
-    "hw3": "Histogram equalization",
-    "hw4": "Smoothing and unsharp masking",
-    "hw5": "Inverse rotation and interpolation",
-    "hw7": "Box–Muller Gaussian noise",
+OPERATIONS = {
+    "grayscale": "Arithmetic grayscale",
+    "dither": "Ordered dithering",
+    "equalize": "Histogram equalization",
+    "sharpen": "Smoothing and unsharp masking",
+    "denoise": "Mean or median smoothing",
+    "rotate": "Inverse rotation and interpolation",
+    "noise": "Box–Muller Gaussian noise",
 }
+LEGACY = {"hw1": "grayscale", "hw2": "dither", "hw3": "equalize",
+          "hw4": "sharpen", "hw5": "rotate", "hw7": "noise"}
+LESSONS = {name: OPERATIONS[op] for name, op in LEGACY.items()}
+
+
+def operations(command):
+    """(output directory, implementation) pairs, preserving existing paths."""
+    if command == "all":
+        return list(LEGACY.items())
+    if command == "batch":
+        return [(name, name) for name in OPERATIONS]
+    return [(command, LEGACY.get(command, command))]
 
 
 def add_options(parser, lesson):
     parser.set_defaults(lesson=lesson)
+    names = {name for _, name in operations(lesson)}
+    parser.add_argument("--sample", action="store_true", help="use the synthetic test chart instead of IMAGE")
     parser.add_argument("image", nargs="?", type=Path, help="input image")
-    parser.add_argument("-o", "--output", type=Path, help="write OUTPUT/<lesson>/ instead of opening windows")
+    parser.add_argument("-o", "--output", type=Path, help="write OUTPUT/<operation>/ instead of opening windows")
     parser.add_argument("--show", action="store_true", help="also open the interactive comparison")
     parser.add_argument("--overwrite", action="store_true", help="replace named outputs in a nonempty folder")
-    if lesson in ("hw2", "all"):
+    if "dither" in names:
         parser.add_argument("--ascii-width", type=int, help="write an ASCII preview, 1–512 columns")
-    if lesson in ("hw4", "all"):
+    if {"sharpen", "denoise"} & names:
         parser.add_argument("--kernel-size", type=int, default=7, help="odd, 3–63 (default: 7)")
         parser.add_argument("--filter", choices=("average", "median"), default="median")
+    if "sharpen" in names:
         parser.add_argument("--amount", type=float, default=0.8, help="sharpening gain, 0–100 (default: 0.8)")
         parser.add_argument("--compare", action="store_true", help="compare four additional average-filter gains")
-    if lesson in ("hw5", "all"):
+    if "rotate" in names:
         parser.add_argument("--angle", type=float, default=30, help="counterclockwise degrees (default: 30)")
         parser.add_argument("--expand", action="store_true", help="grow the canvas to fit the rotated input")
-    if lesson in ("hw7", "all"):
+    if "noise" in names:
         parser.add_argument("--sigma", type=float, default=200, help="noise standard deviation (default: 200)")
         parser.add_argument("--seed", type=int, default=0, help="non-negative noise seed (default: 0)")
 
@@ -59,13 +75,18 @@ def read_image(path):
 
 
 def load_input(args):
+    if args.sample:
+        if args.image is not None:
+            raise ValueError("choose IMAGE or --sample, not both")
+        from imageops.sample import chart
+        return chart()
     if args.image is not None:
         return read_image(args.image)
     if args.lesson == "hw5":
         return cv2.resize(read_image(ROOT / "HW5" / "duck.png"), (500, 500))
-    if args.lesson == "hw7":
+    if args.lesson in ("hw7", "noise"):
         return np.full((300, 300, 3), 100, np.uint8)
-    raise ValueError("provide the input image path")
+    raise ValueError("provide an image path or use --sample")
 
 
 def histogram(image):
@@ -79,7 +100,7 @@ def preview(name, images, histograms):
     columns = min(3, len(images))
     rows = (len(images) + columns - 1) // columns + bool(histograms)
     fig, axes = plt.subplots(rows, columns, squeeze=False, figsize=(4 * columns, 3 * rows))
-    fig.suptitle(LESSONS[name])
+    fig.suptitle(OPERATIONS[name])
     for axis in axes.flat:
         axis.set_visible(False)
     for axis, (label, image) in zip(axes.flat, images.items()):
@@ -100,12 +121,12 @@ def preview(name, images, histograms):
 
 def summarize(name, images):
     result = {"images": {label: list(image.shape) for label, image in images.items()}}
-    if name == "hw5":
+    if name == "rotate":
         result["mae_vs_opencv"] = {
             key: float(cv2.absdiff(images[key], images["opencv_" + key]).mean())
             for key in ("neighbor", "bilinear")
         }
-    if name == "hw7":
+    if name == "noise":
         delta = images["noisy"].astype(float) - images["original"]
         result["observed_noise"] = {"mean": float(delta.mean()), "std": float(delta.std())}
     return result
@@ -128,26 +149,29 @@ def save(folder, images, histograms, report, ascii_text):
     (folder / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
-def validate(args, names):
+def validate(args, jobs):
+    names = {name for _, name in jobs}
     width = getattr(args, "ascii_width", None)
     if width is not None and (not 1 <= width <= 512 or args.output is None):
         raise ValueError("--ascii-width requires --output and a width from 1 to 512")
-    if "hw4" in names:
+    if {"denoise", "sharpen"} & names:
         if not 3 <= args.kernel_size <= 63 or args.kernel_size % 2 == 0:
             raise ValueError("kernel size must be odd, between 3 and 63")
-        if not 0 <= args.amount <= 100:
+        if "sharpen" in names and not 0 <= args.amount <= 100:
             raise ValueError("amount must be between 0 and 100")
-    if "hw5" in names and not np.isfinite(args.angle):
+    if "rotate" in names and not np.isfinite(args.angle):
         raise ValueError("angle must be finite")
-    if "hw7" in names and (args.seed < 0 or not 0 <= args.sigma <= 10000):
+    if "noise" in names and (args.seed < 0 or not 0 <= args.sigma <= 10000):
         raise ValueError("seed must be non-negative; sigma must be between 0 and 10000")
     if args.output is None:
         return
-    for name in names:
-        folder = args.output / name
+    for directory, _ in jobs:
+        folder = args.output / directory
+        if folder.is_symlink():
+            raise ValueError(f"refusing to write to a symlink: {folder}")
         if not folder.exists():
             continue
-        if not folder.is_dir() or folder.is_symlink():
+        if not folder.is_dir():
             raise ValueError(f"expected a regular directory: {folder}")
         for path in folder.iterdir():
             if not args.overwrite:
@@ -161,30 +185,42 @@ def main(lesson=None, local_module=None):
     if lesson:
         add_options(parser, lesson)
     else:
-        commands = parser.add_subparsers(required=True)
-        for name, title in {"all": "Run all exercises", **LESSONS}.items():
+        commands = parser.add_subparsers(required=True, metavar="COMMAND")
+        for name, title in {"batch": "Run all seven operations", **OPERATIONS}.items():
             add_options(commands.add_parser(name, help=title, description=title), name)
+        for name, title in {"all": "Legacy six-operation batch", **LESSONS}.items():
+            add_options(commands.add_parser(name, description=title), name)
+        parser.epilog = "The original hw1–hw5, hw7 and all commands still write the legacy folder names."
     args = parser.parse_args()
     if lesson in ("hw1", "hw2", "hw3", "hw4") and len(sys.argv) == 1:
         try:
             args.image = Path(input("Please enter the name of an image file : ").strip())
         except EOFError:
             parser.error("provide the input image path")
-    names = tuple(LESSONS) if args.lesson == "all" else (args.lesson,)
+    jobs = operations(args.lesson)
     try:
-        validate(args, names)
+        validate(args, jobs)
         image = load_input(args)
-        for name in names:
-            module = local_module or importlib.import_module(f"{name.upper()}.{name.upper()}")
-            images = module.process(image, args)
+        denoised = None
+        for directory, name in jobs:
+            # The comparison already computed both smoothers. Share the selected
+            # pixels in batch mode instead of running a large median filter twice.
+            if name == "denoise" and denoised is not None:
+                images = {"original": image, "denoised": denoised}
+                denoised = None
+            else:
+                module = local_module or importlib.import_module(f"imageops.{name}")
+                images = module.process(image, args)
+                if name == "sharpen" and args.lesson == "batch":
+                    denoised = images[args.filter]
             histograms = {}
-            if name in ("hw3", "hw7"):
+            if name in ("equalize", "noise"):
                 histograms = {key: histogram(img) for key, img in images.items()}
             text = None
-            if name == "hw2" and args.ascii_width:
+            if name == "dither" and args.ascii_width:
                 text = module.ascii_art(images["binary"], args.ascii_width)
             if args.output is not None:
-                folder = args.output / name
+                folder = args.output / directory
                 report = summarize(name, images)
                 report["options"] = {key: val for key, val in vars(args).items()
                                      if key not in {"image", "output", "show", "overwrite", "lesson"}}

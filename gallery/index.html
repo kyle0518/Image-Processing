@@ -3,40 +3,162 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Compare six NumPy and OpenCV image processing experiments on one synthetic test chart.">
-  <title>Image Processing Lab · Six experiments</title>
+  <meta name="description" content="Dither, rotate, denoise and sharpen an image locally in your browser, or compare Python reference outputs.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Image Processing Lab · Local image editor</title>
   <link rel="stylesheet" href="style.css">
+  <script src="filters.js" defer></script>
+  <script src="editor.js" defer></script>
   <script src="gallery.js" defer></script>
 </head>
 <body>
   <main>
     <header>
-      <p class="eyebrow">NUMPY + OPENCV &nbsp; / &nbsp; 06 EXPERIMENTS</p>
-      <h1>Image Processing Lab</h1>
-      <p>Move the divider to see what changes. Every example uses the same generated test chart.</p>
+      <div class="brand">
+        <svg width="39" height="39" viewBox="0 0 40 40" aria-hidden="true">
+          <rect x="1" y="1" width="38" height="38" rx="10" fill="#193631"/>
+          <circle cx="16" cy="20" r="10" fill="#ff9e59"/>
+          <path fill="#d1facd" d="M20 8a12 12 0 0 1 0 24Z"/>
+          <path stroke="#193631" stroke-width="2" d="M22 12h9M22 17h12M22 22h12M22 27h9"/>
+        </svg>
+        <h1>Image Processing Lab</h1>
+      </div>
+      <span class="privacy">
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <rect x="3.5" y="8" width="11" height="8" rx="2"/><path d="M6 8V5a3 3 0 0 1 6 0v3m-3 3v2"/>
+        </svg> On this device · No uploads
+      </span>
     </header>
-    <section aria-label="Choose an experiment" id="choices"></section>
-    <article>
-      <div>
-        <div id="comparison">
-          <img id="before" width="720" height="432" src="source.png" alt="Synthetic chart with a color ramp, rings and a frequency sweep">
-          <img id="after" width="720" height="432" src="mean.png" alt="Arithmetic grayscale result">
-          <i aria-hidden="true"></i>
-          <input type="range" min="0" max="100" value="50" id="split" aria-label="Width of original image as a percentage">
+    <noscript>Enable JavaScript to use the editor. Images are processed on your device.</noscript>
+
+    <section class="editor" aria-label="Local editor">
+      <div class="toolbar">
+        <input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+        <button class="primary" id="browse" type="button">
+          <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M9 2v14M2 9h14"/></svg>
+          Open image
+        </button>
+        <button id="sample" type="button">Use sample</button>
+        <p class="hint">Or drop one PNG, JPEG or WebP · 20 MiB max</p>
+        <button id="revert" class="link" type="button" disabled>Revert to original</button>
+      </div>
+      <div id="warning" role="alert" hidden></div>
+      <div class="workbench">
+        <section class="stage" aria-label="Image preview" id="dropzone">
+          <div class="stage-head">
+            <strong id="filename">Test chart</strong>
+            <div class="tabs" aria-label="Preview style" role="group">
+              <button data-view="original" aria-pressed="false">Input</button>
+              <button data-view="split" aria-pressed="true">Split</button>
+              <button data-view="result" aria-pressed="false">Result</button>
+            </div>
+          </div>
+          <div id="workspace" data-view="split" aria-busy="true">
+            <canvas width="720" height="432" id="sourceCanvas" aria-label="Current input"></canvas>
+            <canvas width="720" height="432" id="resultCanvas" aria-label="Full-resolution result"></canvas>
+            <i aria-hidden="true"></i>
+            <input type="range" min="0" max="100" value="48" id="divider" aria-label="Input share of the comparison">
+            <div id="dropHint" hidden>Drop image here</div>
+          </div>
+          <div class="stage-foot">
+            <span>Input <b id="inputSize">—</b></span>
+            <span>Result <b id="outputSize">—</b></span>
+          </div>
+        </section>
+
+        <aside aria-label="Image tools">
+          <p class="eyebrow">Tools</p>
+          <div id="tools" role="group" aria-label="Select a tool">
+            <button data-tool="dither">Dither</button>
+            <button data-tool="rotate">Rotate</button>
+            <button data-tool="denoise">Denoise</button>
+            <button data-tool="sharpen">Sharpen</button>
+            <button data-tool="grayscale">Grayscale</button>
+            <button data-tool="equalize">Equalize</button>
+            <button data-tool="noise">Noise</button>
+          </div>
+          <div class="properties">
+            <h2 id="toolName">Dither</h2>
+            <p id="description"></p>
+          </div>
+          <div id="settings">
+            <label data-for="dither">Gray levels
+              <select id="levels"><option value="2">2 · Black and white</option><option value="4" selected>4 · Grayscale</option></select>
+            </label>
+            <label data-for="grayscale" hidden>Method
+              <select id="mode"><option value="mean">Channel average</option><option value="luma">Weighted luminance</option></select>
+            </label>
+            <label data-for="equalize" hidden>Strength <output for="strength"></output>
+              <input type="range" id="strength" min="0" max="100" value="100">
+            </label>
+            <label data-for="denoise sharpen" hidden>Filter
+              <select id="filter"><option value="median">Median</option><option value="average">Average</option></select>
+            </label>
+            <label data-for="denoise sharpen" hidden>Window
+              <select id="kernel">
+                <option value="3">3 × 3</option><option value="5">5 × 5</option>
+                <option value="7">7 × 7</option><option value="9">9 × 9</option>
+              </select>
+            </label>
+            <label data-for="sharpen" hidden>Amount <output for="amount"></output>
+              <input type="range" id="amount" min="0" max="4" step="0.1" value="1.2">
+            </label>
+            <label data-for="rotate" hidden>Angle <output for="angle"></output>
+              <input type="range" id="angle" min="-180" max="180" step="1" value="30">
+            </label>
+            <div class="turns" data-for="rotate" hidden>
+              <button data-angle="90">↶ 90°</button><button data-angle="0">0°</button><button data-angle="-90">↷ 90°</button>
+            </div>
+            <label data-for="rotate" hidden>Sampling
+              <select id="interpolation"><option value="bilinear">Bilinear</option><option value="nearest">Nearest pixel</option></select>
+            </label>
+            <label class="toggle" data-for="rotate" hidden><input type="checkbox" id="expand" checked> Expand to fit</label>
+            <label data-for="noise" hidden>Noise σ <output for="sigma"></output>
+              <input type="range" id="sigma" min="0" max="80" value="24">
+            </label>
+            <label data-for="noise" hidden>Seed
+              <input type="number" min="0" max="4294967295" step="1" id="seed" required value="7">
+            </label>
+          </div>
+          <div class="actions">
+            <p id="status" role="status" aria-live="polite">Opening the sample…</p>
+            <button class="primary" id="savePNG" disabled>
+              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" stroke-width="1.6" fill="none"><path d="M9 2v10m-4-4 4 4 4-4M3 12v4h12v-4"/></svg>
+              Download PNG
+            </button>
+            <button id="apply" disabled>Use result as input</button>
+          </div>
+        </aside>
+      </div>
+      <p class="note">Compare with the divider or arrow keys. PNG export saves the whole result, not the split view. Up to 12,582,912 pixels and 8,192 px per side, including expanded rotations.</p>
+      <p class="note">Your file stays in memory in this tab. The editor uses JavaScript, not OpenCV. For exact Python examples, open the reference below.</p>
+    </section>
+
+    <details id="reference">
+      <summary>Python reference gallery <span>NumPy + OpenCV</span></summary>
+      <p>These are precomputed Python results from the sample chart, not your current image. Download the chart as <code>source.png</code> to run the example locally.</p>
+      <section aria-label="Choose a reference" id="choices"></section>
+      <article>
+        <div>
+          <div id="comparison">
+            <img id="before" width="720" height="432" src="source.png" alt="Synthetic chart with a color ramp, rings and a frequency sweep">
+            <img id="after" width="720" height="432" src="mean.png" alt="Arithmetic grayscale result">
+            <i aria-hidden="true"></i>
+            <input type="range" min="0" max="100" value="50" id="split" aria-label="Width of reference input as a percentage">
+          </div>
+          <div class="legend"><span>Reference input</span><span>Python result</span></div>
         </div>
-        <div class="legend"><span>Original</span><span>Processed</span></div>
-      </div>
-      <div class="notes" aria-live="polite">
-        <span class="eyebrow" id="number">HW1</span>
-        <h2 id="title">Grayscale</h2>
-        <p id="explanation">The arithmetic mean weights red, green and blue equally.</p>
-        <code id="command"></code>
-        <a id="download" href="mean.png" download>Download result ↓</a>
-      </div>
-    </article>
+        <div class="notes" aria-live="polite">
+          <h2 id="title">Grayscale</h2>
+          <p id="explanation"></p>
+          <code id="command"></code>
+          <a id="download" href="mean.png" download>Download Python result ↓</a>
+        </div>
+      </article>
+    </details>
     <footer>
-      <p>To try your own images, run the Python CLI locally. This static gallery does not upload or process files in your browser.</p>
-      <a href="source.png" download>Download test chart ↓</a>
+      <a href="source.png" download>Download sample chart ↓</a>
+      <span>No login, storage or third-party scripts.</span>
     </footer>
   </main>
 </body>

@@ -1,85 +1,129 @@
 # Image Processing Lab
 
-Six small experiments in NumPy and OpenCV, from arithmetic grayscale to manual bilinear rotation. Compare the algorithms on one image, save lossless PNGs and numerical reports, or inspect the intermediate results in a Matplotlib window.
+Dither a photo, straighten a scan or remove speckle noise without sending the image to a server. The **browser editor** previews and exports full-resolution PNGs. The **Python toolkit** runs repeatable comparisons and saves the images, histograms and numerical results.
 
-The original coursework folders and Python entry points are preserved. The numbering jumps from HW5 to HW7 because this repository has no HW6 exercise.
+## Try the editor
 
-## First run
+The editor starts with a generated color chart. No account, installation or personal photo is needed to try it on the web.
 
-Use Python 3.10+ in a virtual environment. The headless path needs neither a desktop nor a GPU. These commands run from the repository root; the examples were checked with Python 3.12.
+1. Choose **Open image**, drop one file onto the page, or keep the sample. Choose **Rotate** → **↶ 90°** with **Expand to fit** checked. The 720 × 432 sample becomes 432 × 720.
+2. Switch between **Input**, **Split** and **Result**. Drag the divider, or focus it and use the arrow keys, Home or End.
+3. Select **Use result as input** to keep the turn, then try **Dither** → **2 · Black and white**. Without that step, switching tools previews a different operation on the same input.
+4. **Download PNG** saves the whole result, never the split view. **Revert to original** discards the chain and restores the file you opened.
+
+| Tool | Browser controls | Useful for |
+| --- | --- | --- |
+| Dither | 2 or 4 gray levels | Ordered dot patterns for limited palettes |
+| Rotate | −180° to 180°, nearest or bilinear, optional expansion | Straightening; nearest keeps pixel art crisp |
+| Denoise | Median or average, 3 × 3 to 9 × 9 in odd steps | Median removes isolated specks; average softens detail |
+| Sharpen | Same filters and windows, gain 0–4 | Restoring local contrast; high gain can add halos |
+| Grayscale | Channel average or weighted luminance | Comparing equal weights with a green-sensitive conversion |
+| Equalize | Strength 0–100% | Spreading luminance on a low-contrast image; bright colors may clip |
+| Noise | Standard deviation 0–80, integer seed 0–4,294,967,295 | Adding repeatable grain for a denoising comparison |
+
+**Files and privacy.** Use a current browser with Web Workers, canvas and `createImageBitmap`. The editor accepts still PNG, JPEG and WebP files up to **20 MiB**, **12,582,912 pixels** and **8,192 px per side**. Expanded rotations must also fit the pixel and side limits. If they don't, turn expansion off or choose a smaller input. The editor doesn't resize silently. A single maximum-sized RGBA buffer takes 48 MiB, and processing needs several buffers; small devices can run out of memory below these limits.
+
+The app reads the file in this tab, not on a backend. It doesn't send the pixels or filename to a server, store edits between visits, or load third-party scripts. Opening the site retrieves its static assets. Once the sample and worker are ready, editing and export work offline in the open tab. Save before reloading. Use [a local build](#run-the-editor-locally) for offline startup.
+
+### Browser versus Python
+
+The browser works on 8-bit display colors. Non-geometric operations keep alpha. Rotation interpolates premultiplied colors and leaves uncovered areas transparent. Smoothing replicates edge pixels. The editor uses a worker, sends the source pixels once per input and drops superseded preview requests. Median smoothing slides a two-level histogram across each row rather than sorting a fresh neighborhood at every pixel.
+
+The Python CLI discards alpha, rotates and adds noise in grayscale, uses black outside a rotation and uses OpenCV's default reflected border for box averages. Its random generator, image decoding and rounding also differ. **A matching seed does not mean matching pixels between the two implementations.** Open **Python reference gallery** below the editor for seven precomputed examples, the exact source chart and runnable Python commands. These examples never use your file.
+
+## Python quickstart
+
+Run from the repository root with Python 3.10+ and a virtual environment. The CLI uses NumPy, OpenCV and Matplotlib. No GPU or graphical desktop is needed when saving to a directory. The commands below were checked with Python 3.12.
 
 ```sh
 python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python image_lab.py all HW5/duck.png -o results --angle 30 --expand --sigma 12 --seed 7
+python image_lab.py batch --sample -o results --angle 90 --expand --sigma 12 --seed 7 --ascii-width 80 --kernel-size 3 --filter average --amount 1.2
 ```
 
-Open `results/hw5/bilinear.png` beside `results/hw5/opencv_bilinear.png`. Both should show the same orientation with the entire image in frame. The supplied 953 × 960 input becomes **1306 × 1308 pixels** (height × width) with these settings. Read `results/hw5/report.json` for the mean absolute pixel difference. It need not be zero: the manual sampler uses floating-point weights, while OpenCV quantizes interpolation coefficients.
+Open `results/rotate/bilinear.png` and `results/rotate/opencv_bilinear.png`. Both are **432 × 720** (width × height). In `results/rotate/report.json`, arrays use **height, width, optional channels**. The sample quarter-turn produced `[720, 432]` and zero mean absolute pixel error against OpenCV for both samplers. At 30°, small differences are normal: the manual sampler uses floating-point weights while OpenCV quantizes interpolation coefficients.
 
-Each lesson writes to a separate folder under the output path. Rerunning into a nonempty lesson folder stops with an error; choose a different directory or pass `--overwrite` to replace named outputs. Unrelated files and older optional outputs are not cleaned up. Keep source images outside the output folders.
+`batch` starts each operation from the **same** input, not from the previous result. To process a real image, replace `--sample` with its path, for example `python image_lab.py denoise "scan.png" --kernel-size 3 -o clean`. To chain steps, pass a saved PNG to the next command and use a separate output directory.
 
-## Experiments
+### Run one operation
 
-Use an 8-bit grayscale, RGB or RGBA image. The loader drops alpha rather than compositing it. All examples below work independently of the first run and use their own subfolder in `examples/`.
+These examples are independent. Each writes PNGs and `report.json` under `examples/<command>/`. Follow the links for the importable implementations.
 
-| Lesson | Command | What to inspect |
+| Operation | Command | What to inspect |
 | --- | --- | --- |
-| [HW1](HW1/HW1.py) | `python image_lab.py hw1 HW5/duck.png -o examples` | `grayscale.png` uses (R + G + B) / 3, not luminance weighting. |
-| [HW2](HW2/HW2.py) | `python image_lab.py hw2 HW2/test.png --ascii-width 80 -o examples` | Compare `binary.png` and `four_level.png`; `preview.txt` is an ASCII rendering of the binary result. |
-| [HW3](HW3/HW3.py) | `python image_lab.py hw3 HW3/test.jpg -o examples` | `equalized.png` scales color channels by the equalized luminance ratio. Bright channels may clip. |
-| [HW4](HW4/HW4.py) | `python image_lab.py hw4 HW4/test.png --filter average --amount 2 --compare -o examples` | Compare `average.png`, `median.png`, `unsharp.png` and the four extra gains. |
-| [HW5](HW5/HW5.py) | `python image_lab.py hw5 --angle 90 --expand -o examples` | `neighbor.png` and `bilinear.png` use inverse mapping. The two `opencv_*.png` files are independent references. |
-| [HW7](HW7/HW7.py) | `python image_lab.py hw7 --sigma 12 --seed 7 -o examples` | `noisy.png` adds independent Box–Muller samples, then rounds and clips to [0, 255]. |
+| [Grayscale](imageops/grayscale.py) | `python image_lab.py grayscale --sample -o examples` | `grayscale.png` is (R + G + B) / 3, not weighted luminance. |
+| [Dither](imageops/dither.py) | `python image_lab.py dither --sample --ascii-width 80 -o examples` | `binary.png`, `four_level.png` and `preview.txt` show two threshold maps and a text preview. |
+| [Equalize](imageops/equalize.py) | `python image_lab.py equalize --sample -o examples` | `equalized.png` scales color channels by the equalized luminance ratio. |
+| [Denoise](imageops/denoise.py) | `python image_lab.py denoise --sample --filter median --kernel-size 3 -o examples` | `denoised.png` contains the selected smoothing result only, alongside the original. |
+| [Sharpen](imageops/sharpen.py) | `python image_lab.py sharpen --sample --filter average --amount 2 --compare -o examples` | Compare `average.png`, `median.png`, `unsharp.png` and the extra `average_k*.png` gains. |
+| [Rotate](imageops/rotate.py) | `python image_lab.py rotate --sample --angle 30 --expand -o examples` | `neighbor.png` and `bilinear.png` use inverse mapping. The two `opencv_*.png` files are independent references. |
+| [Noise](imageops/noise.py) | `python image_lab.py noise --sample --sigma 12 --seed 7 -o examples` | `noisy.png` adds independent Gaussian samples, then rounds and clips to [0, 255]. |
 
-HW3 and HW7 also write `histogram.csv` with one row for each intensity 0–255. Each count column sums to the pixel count. For color images the histogram uses luminance, not the pooled RGB channels. Every `report.json` records output shapes and run options; HW7 reports the **observed** mean and standard deviation after clipping, which can differ from the requested Gaussian parameters.
+`equalize` and `noise` also write `histogram.csv` with one row per intensity (0–255). Each count column sums to the pixel count; color images use luminance, not pooled RGB channels. Reports record output shapes and run options. The noise report includes the **observed** mean and standard deviation after clipping. The example above produced a standard deviation of about **11.92** for a requested 12.
 
-### Options
+### CLI reference
 
 ```text
-python image_lab.py {all,hw1,hw2,hw3,hw4,hw5,hw7} [IMAGE] [OPTIONS]
+python image_lab.py COMMAND [IMAGE | --sample] [OPTIONS]
 ```
 
 | Option | Applies to | Default and behavior |
 | --- | --- | --- |
-| `IMAGE` | All | Required except HW5 (bundled duck resized to 500 × 500) and HW7 (300 × 300 gray field, intensity 100). Explicit input keeps its source dimensions. |
-| `-o DIR`, `--output DIR` | All | Save PNGs and reports without opening windows. Without it, preview interactively. |
-| `--show` | All | Also preview saved results. A graphical Matplotlib backend is required to see windows. |
-| `--overwrite` | All | Allow replacement of named outputs in an existing folder. |
-| `--ascii-width N` | HW2 | Optional, 1–512 columns. Requires `-o`. |
-| `--kernel-size N` | HW4 | 7; odd integer from 3 to 63. |
-| `--filter {average,median}` | HW4 | `median`. Selects the smoothing step for unsharp masking. |
-| `--amount K` | HW4 | 0.8; gain from 0 to 100 in `original + K × (original − blurred)`. |
-| `--compare` | HW4 | Also write average-filter variants with gains 0.2, 1, 2 and 3. |
-| `--angle DEG` | HW5 | 30; positive angles rotate counterclockwise around the pixel-grid center. |
-| `--expand` | HW5 | Fit the rotated rectangle. Otherwise the canvas stays fixed. Outside pixels are black. |
-| `--sigma S` | HW7 | 200; standard deviation from 0 to 10,000 in intensity units. Try 12 for subtle grain. |
-| `--seed N` | HW7 | 0; non-negative seed for reproducible noise. |
+| `IMAGE` or `--sample` | All | An 8-bit grayscale, RGB or RGBA file, or a 720 × 432 generated chart. Choose one. With neither, `noise` uses a 300 × 300 gray field at intensity 100. |
+| `-o DIR`, `--output DIR` | All | Save without opening windows. Omit to preview interactively. |
+| `--show` | All | Also preview saved results. A graphical Matplotlib backend is required for windows. |
+| `--overwrite` | All | Allow replacement of named outputs in a nonempty operation folder. |
+| `--ascii-width N` | Dither | Optional, 1–512 columns. Requires `-o`. |
+| `--kernel-size N` | Denoise, sharpen | 7; odd integer from 3 to 63. |
+| `--filter {average,median}` | Denoise, sharpen | `median`. Selects the smoothing method. |
+| `--amount K` | Sharpen | 0.8; gain from 0 to 100 in `original + K × (original − blurred)`. |
+| `--compare` | Sharpen | Also write average-filter variants with gains 0.2, 1, 2 and 3. |
+| `--angle DEG` | Rotate | 30; positive angles turn counterclockwise around the pixel-grid center. |
+| `--expand` | Rotate | Fit the rotated rectangle. Otherwise the canvas stays fixed. |
+| `--sigma S` | Noise | 200; standard deviation from 0 to 10,000 in intensity units. Try 12 for subtle grain. |
+| `--seed N` | Noise | 0; non-negative seed for repeatable noise. |
 
-`all` accepts every lesson-specific option. For help on one command, run `python image_lab.py hw5 --help`. Direct entry points accept the same options, e.g. `python HW5/HW5.py HW5/duck.png --angle -15 -o direct`. With no arguments, HW1–4 prompt for a filename as before. Importing a function does not read a file or launch a GUI.
+`batch` takes all operation-specific options and reuses the smoothing output from `sharpen` for `denoise`. Run `python image_lab.py rotate --help` for command-specific help. Existing nonempty output folders are refused unless you pass `--overwrite`. That flag does not clean unrelated or old optional files. Keep inputs outside the output folders.
 
-## Static comparison gallery
+### Python API and legacy names
+
+```python
+from imageops.sample import chart
+from imageops.denoise import denoise
+
+clean = denoise(chart(), mode="median", size=3)
+assert clean.shape == (432, 720, 3)  # OpenCV BGR array
+```
+
+Existing scripts still work. `hw1` → `grayscale`, `hw2` → `dither`, `hw3` → `equalize`, `hw4` → `sharpen`, `hw5` → `rotate` and `hw7` → `noise`. The old commands and `all` keep the six original `hwN` output names; use `batch` for all seven named outputs. The original folders remain for data, import compatibility and direct entry points such as `python HW5/HW5.py --angle -15 -o direct`. With no image, `hw5` still uses its bundled example resized to 500 × 500. Direct HW1–4 scripts still prompt with no arguments. There was no HW6 exercise.
+
+## Run the editor locally
+
+With the Python dependencies installed:
 
 ```sh
 python build_gallery.py
 python -m http.server 8000 --bind 127.0.0.1 --directory dist
 ```
 
-Open [the local gallery](http://127.0.0.1:8000/), choose an experiment and drag the divider or focus it and use the arrow keys. Download the synthetic chart and run the displayed command to reproduce a result locally. The build uses only a procedural color chart and these algorithms, not the coursework photos or local experiment folders. It requires an empty output directory; a different path can be passed to `build_gallery.py`.
-
-For GitHub Pages, select **Settings → Pages → Source: GitHub Actions**, then run **Verify and publish Pages** manually on `main`. The [workflow](.github/workflows/pages.yml) tests the code and the gallery before uploading only `dist/`. A push does not trigger this workflow. All site paths are relative. There is no upload service or Python runtime on the site.
+Open [the local editor](http://127.0.0.1:8000/). Use HTTP rather than opening the HTML file directly: the editor loads a worker. The builder requires an empty destination; pass another directory as its first argument for a fresh build. The distribution contains **five static files and nine generated PNGs**. It does not copy coursework photos, local results or historical binaries.
 
 ## Verification and contributions
 
+Run the following from the repository root, after building `dist/`. Node.js 24 runs the filter tests without a package install. The browser suite requires Playwright and Chromium.
+
 ```sh
 python -m unittest discover -s tests -v
-# Optional browser checks, after building dist/:
-python -m pip install playwright
+node --test tests/filters.test.cjs
+python -m pip install playwright==1.62.0
 python -m playwright install chromium
 python tests/browser_smoke.py
 ```
 
-The numerical suite checks every 8-bit value against the original dithering thresholds, rotations of rectangular images, interpolation at boundaries, seeded noise statistics and agreement between the six scripts and the shared CLI. Browser checks cover desktop and mobile sizes, the comparison slider and downloads. Set `CHROMIUM_PATH` to use an existing browser executable.
+The suites check numerical edge cases, legacy and named CLI output agreement, the static file allowlist and browser behavior at desktop and phone widths. Chromium goes offline after startup, imports generated PNG/JPEG/WebP fixtures, checks error recovery, applies chained tools and verifies a downloaded PNG pixel by pixel. Set `CHROMIUM_PATH` to use an existing browser executable.
 
-For changes, include a tiny numerical example and a regression test. Keep GUI calls out of imports. The historical PyInstaller artifacts and specs are not used by this workflow; run the source rather than relying on old binaries. No project-wide license is present in the repository.
+For GitHub Pages, select **Settings → Pages → Source: GitHub Actions** and run **Verify and publish Pages** manually on `main`. The [workflow](.github/workflows/pages.yml) runs all three suites before uploading only `dist/`. A push does not publish the site.
+
+For a new operation, include a small numerical example, a regression test and any browser/Python differences. Keep GUI calls out of imports. The historical PyInstaller artifacts and specs are not used; run the source rather than relying on old binaries. No project-wide license is present in the repository.

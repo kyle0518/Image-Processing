@@ -1,8 +1,10 @@
-"""Optional: build_gallery.py first, then run this file with Playwright."""
+"""Exercise the static editor, offline workflow and Python gallery under /dist/."""
+import base64
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
+import struct
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
@@ -16,14 +18,181 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def smoke(browser, url, width, height):
-    page = browser.new_page(viewport={"width": width, "height": height})
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    page.route("**/*", lambda route: route.continue_()
-               if route.request.url.startswith(url) else route.abort())
-    page.goto(url)
-    buttons = page.get_by_role("button")
+def ready(page):
+    expect(page.locator("#savePNG")).to_be_enabled()
+    expect(page.locator("#workspace")).to_have_attribute("aria-busy", "false")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def choose(page, name):
+    button = page.locator(f"#tools button[data-tool='{name}']")
+    button.click()
+    expect(button).to_have_attribute("aria-pressed", "true")
+    ready(page)
+
+
+def check_divider(page, slider, stage):
+    for key, percent in (("Home", "0"), ("End", "100")):
+        page.locator(slider).press(key)
+        expect(page.locator(slider)).to_have_value(percent)
+        position = page.locator(stage).evaluate("e => e.style.getPropertyValue('--split')")
+        assert position == percent + "%"
+
+
+def saved_pixels(page, width, height):
+    with page.expect_download() as pending:
+        page.locator("#savePNG").click()
+    name = pending.value.suggested_filename
+    assert name.startswith("image-lab-") and name.endswith(".png")
+    png = pending.value.path().read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", png[16:24]) == (width, height)
+    return png
+
+
+def fixture(page, mime):
+    return base64.b64decode(page.evaluate("""mime => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 3;
+        canvas.height = 2;
+        const ctx = canvas.getContext('2d');
+        const data = new Uint8ClampedArray([1,2,3,4,5,6].flatMap(v => [v, 20, 60, 255]));
+        ctx.putImageData(new ImageData(data, 3, 2), 0, 0);
+        return canvas.toDataURL(mime).split(',')[1];
+    }""", mime))
+
+
+def check_files(page):
+    def upload(name, contents, mime="image/png"):
+        page.locator("#file").set_input_files({"name": name, "mimeType": mime, "buffer": contents})
+
+    png = fixture(page, "image/png")
+    with page.expect_file_chooser() as picker:
+        page.locator("#browse").click()
+    picker.value.set_files({"name": "測試.png", "mimeType": "image/png", "buffer": png})
+    expect(page.locator("#filename")).to_have_text("測試.png")
+    expect(page.locator("#inputSize")).to_have_text("3 × 2")
+    ready(page)
+    choose(page, "rotate")
+    page.locator("[data-angle='90']").click()
+    page.locator("#interpolation").select_option("nearest")
+    ready(page)
+    expect(page.locator("#outputSize")).to_have_text("2 × 3")
+    # The saved image must contain the full rotated pixels, even in Input view.
+    page.locator("button[data-view=original]").click()
+    result = saved_pixels(page, 2, 3)
+    reds = page.evaluate("""async bytes => {
+        const img = await createImageBitmap(new Blob([new Uint8Array(bytes)], {type: 'image/png'}));
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        img.close();
+        return [...ctx.getImageData(0, 0, 2, 3).data].filter((_, i) => i % 4 === 0);
+    }""", list(result))
+    assert reds == [3, 6, 2, 5, 1, 4], reds
+
+    huge = bytearray(png)
+    huge[16:20] = struct.pack(">I", 9000)
+    for name, contents, warning in (
+        ("not.png", b"<svg/>", "nonanimated"),
+        ("truncated.png", png[:33], "could not decode"),
+        ("huge.png", bytes(huge), "too large"),
+    ):
+        upload(name, contents)
+        expect(page.locator("#warning")).to_contain_text(warning)
+        expect(page.locator("#filename")).to_have_text("測試.png")
+        ready(page)
+    assert saved_pixels(page, 2, 3) == result
+
+    upload("photo.jpg", fixture(page, "image/jpeg"), "image/jpeg")
+    expect(page.locator("#filename")).to_have_text("photo.jpg")
+    ready(page)
+    page.evaluate("""bytes => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(bytes)], 'dropped.webp', {type: 'image/webp'}));
+        const zone = document.querySelector('#dropzone');
+        for (const kind of ['dragover', 'drop']) {
+            zone.dispatchEvent(new DragEvent(kind, {dataTransfer: dt, bubbles: true, cancelable: true}));
+        }
+    }""", list(fixture(page, "image/webp")))
+    expect(page.locator("#filename")).to_have_text("dropped.webp")
+    expect(page.locator("#dropHint")).to_be_hidden()
+    expect(page.locator("#warning")).to_be_hidden()
+    ready(page)
+    page.locator("#sample").click()
+    expect(page.locator("#filename")).to_have_text("Sample chart")
+    expect(page.locator("#inputSize")).to_have_text("720 × 432")
+    ready(page)
+
+
+def check_editor(page):
+    expect(page.locator("#inputSize")).to_have_text("720 × 432")
+    expect(page.locator("#outputSize")).to_have_text("720 × 432")
+    expect(page.locator("#levels")).to_have_value("4")
+    page.locator("#levels").select_option("2")
+    ready(page)
+    assert page.locator("#resultCanvas").evaluate("""canvas => {
+        const ctx = canvas.getContext('2d');
+        return ctx.getImageData(0, 0, canvas.width, canvas.height).data.every(x => x === 0 || x === 255);
+    }""")
+    check_divider(page, "#divider", "#workspace")
+    for view in ("original", "result", "split"):
+        page.locator(f"button[data-view='{view}']").click()
+        expect(page.locator("#workspace")).to_have_attribute("data-view", view)
+        assert page.locator("#divider").is_enabled() == (view == "split")
+
+    choose(page, "denoise")
+    page.locator("#filter").select_option("average")
+    page.locator("#kernel").select_option("9")
+    ready(page)
+    choose(page, "sharpen")
+    page.locator("#amount").fill("2.1")
+    ready(page)
+    choose(page, "grayscale")
+    page.locator("#mode").select_option("luma")
+    ready(page)
+    choose(page, "equalize")
+    page.locator("#strength").fill("0")
+    ready(page)
+    assert page.evaluate("document.querySelector('#sourceCanvas').toDataURL() === document.querySelector('#resultCanvas').toDataURL()")
+    choose(page, "noise")
+    page.locator("#seed").fill("-1")
+    expect(page.locator("#warning")).to_contain_text("Seed")
+    expect(page.locator("#savePNG")).to_be_disabled()
+    expect(page.locator("#workspace")).to_have_attribute("aria-busy", "false")
+    page.locator("#seed").fill("7")
+    ready(page)
+    noise = saved_pixels(page, 720, 432)
+    page.locator("#seed").fill("8")
+    page.locator("#seed").fill("7")
+    ready(page)
+    assert saved_pixels(page, 720, 432) == noise
+    choose(page, "rotate")
+    page.locator("#expand").uncheck()
+    ready(page)
+    expect(page.locator("#outputSize")).to_have_text("720 × 432")
+    page.locator("#expand").check()
+    page.locator("[data-angle='90']").click()
+    ready(page)
+    expect(page.locator("#outputSize")).to_have_text("432 × 720")
+    saved_pixels(page, 432, 720)
+    page.locator("#apply").click()
+    expect(page.locator("#inputSize")).to_have_text("432 × 720")
+    expect(page.locator("#status")).to_contain_text("Applied steps: 1")
+    choose(page, "dither")
+    saved_pixels(page, 432, 720)
+    page.locator("#revert").click()
+    expect(page.locator("#inputSize")).to_have_text("720 × 432")
+    ready(page)
+    assert page.evaluate("document.querySelector('#sourceCanvas').toDataURL() === document.querySelector('#resultCanvas').toDataURL()")
+    check_files(page)
+
+
+def check_reference(page):
+    page.locator("#reference summary").click()
+    buttons = page.locator("#choices button")
     expect(buttons).to_have_count(7)
     for i, name in enumerate(("mean", "binary", "four", "equalized", "sharpened", "rotated", "noisy")):
         buttons.nth(i).click()
@@ -31,22 +200,35 @@ def smoke(browser, url, width, height):
         expect(page.locator("#after")).to_have_attribute("src", name + ".png")
         page.locator("#after").evaluate("(img) => img.decode()")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        if i == 2 and os.getenv("SCREENSHOT_DIR"):
-            page.screenshot(path=Path(os.environ["SCREENSHOT_DIR"]) / f"lab-{width}.png", full_page=True)
-    slider = page.get_by_role("slider")
-    slider.press("Home")
-    expect(slider).to_have_value("0")
-    slider.press("End")
-    expect(slider).to_have_value("100")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert page.locator("#comparison").evaluate("e => e.style.getPropertyValue('--split')") == "100%"
-    expect(page.locator("#command")).to_contain_text("--sigma 24 --seed 7")
+    check_divider(page, "#split", "#comparison")
+    expect(page.locator("#command")).to_have_text("python image_lab.py noise source.png --sigma 24 --seed 7 -o results")
     with page.expect_download() as pending:
         page.locator("#download").click()
     assert pending.value.path().read_bytes() == (ROOT / "dist/noisy.png").read_bytes()
+
+
+def smoke(browser, url, width, height):
+    page = browser.new_page(viewport={"width": width, "height": height})
+    page.set_default_timeout(10000)
+    errors, requests = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda req: requests.append((req.method, req.url)) if req.url.startswith("http") else None)
+    page.route("**/*", lambda route: route.continue_()
+               if route.request.url.startswith(url) else route.abort())
+    page.goto(url)
+    ready(page)
+    if os.getenv("SCREENSHOT_DIR"):
+        page.screenshot(path=Path(os.environ["SCREENSHOT_DIR"]) / f"lab-{width}.png", full_page=True)
+    before = requests.copy()
+    page.context.set_offline(True)
+    check_editor(page)
+    assert requests == before, "editing, file import and export must not make HTTP requests"
+    page.context.set_offline(False)
+    check_reference(page)
+    assert all(method == "GET" and path.startswith(url) for method, path in requests)
     assert not errors, errors
     page.close()
-    print(f"Gallery {width}x{height}: OK")
+    print(f"Editor offline + reference gallery {width}x{height}: OK")
 
 
 if __name__ == "__main__":

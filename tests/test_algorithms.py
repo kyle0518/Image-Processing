@@ -101,3 +101,15 @@ class AlgorithmTests(unittest.TestCase):
         self.assertAlmostEqual(float(out.std()), 12, delta=0.15)
         with self.assertRaises(ValueError):
             zero_mean_gaussian_noise(source, -1)
+
+    def test_descriptive_modules_and_denoise(self):
+        from imageops.denoise import denoise
+        from imageops.rotate import rotate as named_rotate
+        self.assertIs(named_rotate, rotate)
+        image = np.zeros((11, 13), np.uint8)
+        image[5, 6] = 255
+        self.assertFalse(denoise(image).any())
+        self.assertEqual(int(denoise(image, "average")[5, 6]), 28)
+        np.testing.assert_array_equal(denoise(image, "median", 5), cv2.medianBlur(image, 5))
+        with self.assertRaises(ValueError):
+            denoise(image, "median", 4)

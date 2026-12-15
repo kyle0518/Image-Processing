@@ -17,7 +17,7 @@ class GalleryTests(unittest.TestCase):
             target = Path(directory) / "dist"
             build(target)
             self.assertEqual({file.name for file in target.iterdir()}, {
-                "index.html", "style.css", "gallery.js", "source.png", "gray.png",
+                "index.html", "style.css", "gallery.js", "editor.js", "filters.js", "source.png", "gray.png",
                 "mean.png", "binary.png", "four.png", "equalized.png", "sharpened.png",
                 "rotated.png", "noisy.png",
             })

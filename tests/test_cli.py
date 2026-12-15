@@ -85,3 +85,33 @@ class CommandTests(unittest.TestCase):
         before = original.read_bytes()
         self.command(LAB, "hw1", original, "-o", "out", "--overwrite", ok=False)
         self.assertEqual(original.read_bytes(), before)
+
+    def test_descriptive_commands_keep_legacy_outputs_reproducible(self):
+        names = ("grayscale", "dither", "equalize", "sharpen", "rotate", "noise")
+        self.command(LAB, "batch", self.image, "-o", "features")
+        self.command(LAB, "all", self.image, "-o", "legacy")
+        for n, name in zip((1, 2, 3, 4, 5, 7), names):
+            old = self.cwd / "legacy" / f"hw{n}"
+            new = self.cwd / "features" / name
+            self.assertTrue((new / "report.json").is_file())
+            for file in old.glob("*.png"):
+                self.assertEqual(file.read_bytes(), (new / file.name).read_bytes())
+        for mode in ("median", "average"):
+            folder = self.cwd / ("features" if mode == "median" else "mean")
+            if mode == "average":
+                self.command(LAB, "batch", self.image, "-o", folder, "--filter", mode)
+            self.command(LAB, "denoise", self.image, "-o", mode, "--filter", mode)
+            result = (folder / "denoise/denoised.png").read_bytes()
+            self.assertEqual(result, (folder / "sharpen" / (mode + ".png")).read_bytes())
+            self.assertEqual(result, (self.cwd / mode / "denoise/denoised.png").read_bytes())
+        self.command(LAB, "denoise", self.image, "--kernel-size", 3, "-o", "one")
+        result = cv2.imread(str(self.cwd / "one/denoise/denoised.png"))
+        np.testing.assert_array_equal(result, cv2.medianBlur(self.data[..., :3], 3))
+
+    def test_named_sample_needs_no_repository_photo(self):
+        self.command(LAB, "rotate", "--sample", "--angle", 90, "--expand", "-o", "named")
+        out = self.cwd / "named/rotate/bilinear.png"
+        self.assertEqual(cv2.imread(str(out), 0).shape, (720, 432))
+        self.command(LAB, "rotate", self.image, "--sample", "-o", "bad", ok=False)
+        self.command(LAB, "denoise", "--kernel-size", 2, "--sample", "-o", "bad", ok=False)
+        self.assertFalse((self.cwd / "bad").exists())
