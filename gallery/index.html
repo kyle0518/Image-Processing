@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dither, rotate, denoise and sharpen an image locally in your browser, or compare Python reference outputs.">
+  <meta name="description" content="Turn an image into ASCII art, dither, rotate or denoise it locally, or compare Python reference outputs.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Image Processing Lab · Local image editor</title>
   <link rel="stylesheet" href="style.css">
@@ -46,7 +46,7 @@
       <div class="workbench">
         <section class="stage" aria-label="Image preview" id="dropzone">
           <div class="stage-head">
-            <strong id="filename">Test chart</strong>
+            <strong id="filename">Editor sample</strong>
             <div class="tabs" aria-label="Preview style" role="group">
               <button data-view="original" aria-pressed="false">Input</button>
               <button data-view="split" aria-pressed="true">Split</button>
@@ -54,13 +54,18 @@
             </div>
           </div>
           <div id="workspace" data-view="split" aria-busy="true">
-            <canvas width="720" height="432" id="sourceCanvas" aria-label="Current input"></canvas>
-            <canvas width="720" height="432" id="resultCanvas" aria-label="Full-resolution result"></canvas>
+            <canvas width="359" height="720" id="sourceCanvas" aria-label="Current input"></canvas>
+            <canvas width="359" height="720" id="resultCanvas" aria-label="Full-resolution result"></canvas>
+            <div id="textStage" data-fit="true" tabindex="0" role="textbox" aria-readonly="true" aria-multiline="true"
+                 aria-label="ASCII art preview" hidden>
+              <pre id="art"></pre>
+            </div>
             <i aria-hidden="true"></i>
-            <input type="range" min="0" max="100" value="48" id="divider" aria-label="Input share of the comparison">
+            <input type="range" min="0" max="100" value="54" id="divider" aria-label="Input share of the comparison">
             <div id="dropHint" hidden>Drop image here</div>
           </div>
           <div class="stage-foot">
+            <button type="button" id="fitText" aria-label="Fit text to view" aria-pressed="true" hidden>Fit: on</button>
             <span>Input <b id="inputSize">—</b></span>
             <span>Result <b id="outputSize">—</b></span>
           </div>
@@ -82,9 +87,38 @@
             <p id="description"></p>
           </div>
           <div id="settings">
-            <label data-for="dither">Gray levels
+            <div data-for="dither" class="formats" role="group" aria-label="Dither output">
+              <button type="button" data-format="image" aria-pressed="true">Image</button>
+              <button type="button" data-format="ascii" aria-pressed="false">ASCII art</button>
+            </div>
+            <label data-for="dither-image">Gray levels
               <select id="levels"><option value="2">2 · Black and white</option><option value="4" selected>4 · Grayscale</option></select>
             </label>
+            <div class="dimensions" data-for="ascii" hidden>
+              <label>Columns<input type="number" min="1" max="512" step="1" id="columns" value="64" required></label>
+              <label>Rows<input type="number" min="1" max="512" step="1" id="rows" value="64" required disabled></label>
+            </div>
+            <label class="toggle" data-for="ascii" hidden>
+              <input type="checkbox" id="autoRows" checked> Auto rows · keep proportions
+            </label>
+            <label data-for="ascii" hidden>Characters · sparse to dense
+              <input type="text" id="ramp" value=" .:-=+*#%@" maxlength="32" spellcheck="false" autocomplete="off"
+                     autocapitalize="off" aria-describedby="rampHelp">
+            </label>
+            <div data-for="ascii" class="ramp-note" hidden>
+              <p id="rampHelp">2–32 ASCII characters. Spaces count.</p>
+              <button type="button" id="resetRamp" class="link">Reset</button>
+            </div>
+            <label data-for="ascii" hidden>Background
+              <select id="background">
+                <option value="white">White · dark text</option>
+                <option value="black" selected>Black · light text</option>
+              </select>
+            </label>
+            <div data-for="ascii" class="text-options" hidden>
+              <label class="toggle"><input type="checkbox" id="invert"> Invert</label>
+              <label class="toggle"><input type="checkbox" id="bayer"> Bayer dither</label>
+            </div>
             <label data-for="grayscale" hidden>Method
               <select id="mode"><option value="mean">Channel average</option><option value="luma">Weighted luminance</option></select>
             </label>
@@ -127,16 +161,24 @@
               Download PNG
             </button>
             <button id="apply" disabled>Use result as input</button>
+            <div id="textActions" hidden>
+              <button type="button" class="primary" id="downloadText" disabled>Download .txt</button>
+              <div class="text-buttons">
+                <button type="button" id="copyText" disabled>Copy text</button>
+                <button type="button" id="selectText" disabled>Select all</button>
+              </div>
+            </div>
           </div>
         </aside>
       </div>
-      <p class="note">Compare with the divider or arrow keys. PNG export saves the whole result, not the split view. Up to 12,582,912 pixels and 8,192 px per side, including expanded rotations.</p>
+      <p class="note" id="previewHint">Compare with the divider or arrow keys. PNG export saves the whole result, not the split view.</p>
+      <p class="note">Up to 12,582,912 pixels and 8,192 px per side, including expanded rotations.</p>
       <p class="note">Your file stays in memory in this tab. The editor uses JavaScript, not OpenCV. For exact Python examples, open the reference below.</p>
     </section>
 
     <details id="reference">
       <summary>Python reference gallery <span>NumPy + OpenCV</span></summary>
-      <p>These are precomputed Python results from the sample chart, not your current image. Download the chart as <code>source.png</code> to run the example locally.</p>
+      <p>These Python results use a separate test chart, not your current image. <a href="source.png" download>Download the chart as source.png</a> to run an example locally.</p>
       <section aria-label="Choose a reference" id="choices"></section>
       <article>
         <div>
@@ -157,7 +199,7 @@
       </article>
     </details>
     <footer>
-      <a href="source.png" download>Download sample chart ↓</a>
+      <a href="editor-sample.png" download>Download editor sample ↓</a>
       <span>No login, storage or third-party scripts.</span>
     </footer>
   </main>

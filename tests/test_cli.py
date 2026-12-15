@@ -13,6 +13,15 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT / "image_lab.py"
+SCRIPTS = {
+    "grayscale": ROOT / "01-grayscale/grayscale.py",
+    "dither": ROOT / "02-ordered-dithering/dither.py",
+    "equalize": ROOT / "03-histogram-equalization/equalize.py",
+    "sharpen": ROOT / "04-smoothing-and-sharpening/sharpen.py",
+    "denoise": ROOT / "04-smoothing-and-sharpening/denoise.py",
+    "rotate": ROOT / "05-image-rotation/rotate.py",
+    "noise": ROOT / "07-gaussian-noise/noise.py",
+}
 
 
 class CommandTests(unittest.TestCase):
@@ -32,38 +41,41 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return result
 
-    def test_all_and_original_entrypoints_produce_the_same_pixels(self):
-        self.command(LAB, "all", self.image, "-o", "batch", "--ascii-width", 16, "--compare")
-        for n in (1, 2, 3, 4, 5, 7):
-            lesson = f"hw{n}"
-            script = ROOT / lesson.upper() / f"HW{n}.py"
+    def test_batch_and_named_entrypoints_produce_the_same_pixels(self):
+        self.command(LAB, "batch", self.image, "-o", "batch", "--ascii-width", 16, "--compare")
+        for name, script in SCRIPTS.items():
             self.command(script, self.image, "-o", "individual")
-            batch = self.cwd / "batch" / lesson
-            individual = self.cwd / "individual" / lesson
+            batch = self.cwd / "batch" / name
+            individual = self.cwd / "individual" / name
             report = json.loads((individual / "report.json").read_text())
             for key, shape in report["images"].items():
                 filename = key + ".png"
                 self.assertEqual((individual / filename).read_bytes(), (batch / filename).read_bytes())
                 pixels = cv2.imread(str(batch / filename), cv2.IMREAD_UNCHANGED)
                 self.assertEqual(list(pixels.shape), shape)
-            if n in (3, 7):
+            if name in ("equalize", "noise"):
                 with (batch / "histogram.csv").open() as file:
                     rows = list(csv.reader(file))
                 self.assertEqual(len(rows), 257)
                 for col in (1, 2):
                     self.assertEqual(sum(int(row[col]) for row in rows[1:]), 45)
-        self.assertTrue((self.cwd / "batch/hw4/average_k3.png").is_file())
-        self.assertEqual(len((self.cwd / "batch/hw2/preview.txt").read_text().splitlines()[0]), 16)
+        self.assertTrue((self.cwd / "batch/sharpen/average_k3.png").is_file())
+        self.assertEqual(len((self.cwd / "batch/dither/preview.txt").read_text().splitlines()[0]), 16)
 
     def test_default_samples_work_from_another_directory(self):
-        self.command(ROOT / "HW5/HW5.py", "--angle", 90, "-o", "samples")
-        self.command(ROOT / "HW7/HW7.py", "--sigma", 0, "-o", "samples")
-        self.assertEqual(cv2.imread(str(self.cwd / "samples/hw5/neighbor.png"), 0).shape, (500, 500))
-        self.assertTrue(np.all(cv2.imread(str(self.cwd / "samples/hw7/noisy.png"), 0) == 100))
+        self.command(SCRIPTS["rotate"], "--angle", 90, "-o", "samples")
+        self.command(SCRIPTS["noise"], "--sigma", 0, "-o", "samples")
+        self.command(LAB, "hw5", "--angle", 90, "-o", "samples")
+        self.command(LAB, "hw7", "--sigma", 0, "-o", "samples")
+        saved = self.cwd / "samples"
+        self.assertEqual(cv2.imread(str(saved / "rotate/neighbor.png"), 0).shape, (500, 500))
+        self.assertTrue(np.all(cv2.imread(str(saved / "noise/noisy.png"), 0) == 100))
+        self.assertEqual((saved / "hw5/neighbor.png").read_bytes(), (saved / "rotate/neighbor.png").read_bytes())
+        self.assertEqual((saved / "hw7/noisy.png").read_bytes(), (saved / "noise/noisy.png").read_bytes())
 
     def test_noninteractive_preview_and_original_prompt(self):
         self.command(LAB, "all", self.image, "--show")
-        result = self.command(ROOT / "HW1/HW1.py", stdin=str(self.image) + "\n")
+        result = self.command(SCRIPTS["grayscale"], stdin=str(self.image) + "\n")
         self.assertIn("Please enter", result.stdout)
 
     def test_errors_are_actionable_and_inputs_are_never_overwritten(self):
@@ -107,6 +119,14 @@ class CommandTests(unittest.TestCase):
         self.command(LAB, "denoise", self.image, "--kernel-size", 3, "-o", "one")
         result = cv2.imread(str(self.cwd / "one/denoise/denoised.png"))
         np.testing.assert_array_equal(result, cv2.medianBlur(self.data[..., :3], 3))
+
+    def test_legacy_commands_remain_usable_without_opaque_directories(self):
+        for number, name in zip((1, 2, 3, 4, 5, 7), ("grayscale", "dither", "equalize", "sharpen", "rotate", "noise")):
+            old = f"hw{number}"
+            self.assertFalse((ROOT / old.upper() / f"{old.upper()}.py").is_file())
+            self.command(LAB, old, self.image, "-o", "old")
+            self.assertTrue((self.cwd / "old" / old / "report.json").is_file())
+            self.assertTrue(SCRIPTS[name].is_file())
 
     def test_named_sample_needs_no_repository_photo(self):
         self.command(LAB, "rotate", "--sample", "--angle", 90, "--expand", "-o", "named")

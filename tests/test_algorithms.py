@@ -3,12 +3,12 @@ import unittest
 import cv2
 import numpy as np
 
-from HW1.HW1 import rgb2grayscale
-from HW2.HW2 import BINARY, FOUR_LEVEL, ascii_art, ordered_dither
-from HW3.HW3 import equalize, is_grayscale
-from HW4.HW4 import unsharp_masking
-from HW5.HW5 import rotate, rotation_geometry
-from HW7.HW7 import zero_mean_gaussian_noise
+from imageops.grayscale import rgb2grayscale
+from imageops.dither import BINARY, FOUR_LEVEL, ascii_art, ordered_dither
+from imageops.equalize import equalize, is_grayscale
+from imageops.sharpen import unsharp_masking
+from imageops.rotate import rotate, rotation_geometry
+from imageops.noise import zero_mean_gaussian_noise
 from image_lab import histogram
 
 
@@ -102,10 +102,8 @@ class AlgorithmTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             zero_mean_gaussian_noise(source, -1)
 
-    def test_descriptive_modules_and_denoise(self):
+    def test_denoise_median_and_average(self):
         from imageops.denoise import denoise
-        from imageops.rotate import rotate as named_rotate
-        self.assertIs(named_rotate, rotate)
         image = np.zeros((11, 13), np.uint8)
         image[5, 6] = 255
         self.assertFalse(denoise(image).any())

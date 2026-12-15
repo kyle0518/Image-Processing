@@ -44,7 +44,15 @@ def add_options(parser, lesson):
     parser.add_argument("--show", action="store_true", help="also open the interactive comparison")
     parser.add_argument("--overwrite", action="store_true", help="replace named outputs in a nonempty folder")
     if "dither" in names:
-        parser.add_argument("--ascii-width", type=int, help="write an ASCII preview, 1–512 columns")
+        parser.add_argument("--ascii-width", "--columns", type=int, help="text width, 1–512 columns (default: 80 in ASCII mode)")
+    if names == {"dither"}:
+        parser.add_argument("--format", choices=("image", "ascii"), default="image",
+                            help="ASCII writes a text grid to stdout or preview.txt")
+        parser.add_argument("--ascii-height", "--rows", type=int, help="exact text rows, 1–512 (default: auto)")
+        parser.add_argument("--ramp", help="2–32 printable ASCII characters from blank to dense")
+        parser.add_argument("--background", choices=("white", "black"), help="paper color (default: white)")
+        parser.add_argument("--invert", action="store_true", help="reverse the text density scale")
+        parser.add_argument("--bayer", action="store_true", help="dither character choices with a 4×4 threshold map")
     if {"sharpen", "denoise"} & names:
         parser.add_argument("--kernel-size", type=int, default=7, help="odd, 3–63 (default: 7)")
         parser.add_argument("--filter", choices=("average", "median"), default="median")
@@ -59,8 +67,8 @@ def add_options(parser, lesson):
         parser.add_argument("--seed", type=int, default=0, help="non-negative noise seed (default: 0)")
 
 
-def read_image(path):
-    """Decode once, discard optional alpha, and reject unsupported intensity ranges."""
+def read_image(path, *, keep_alpha=False):
+    """Decode once. Only text art uses alpha to composite on the selected paper."""
     data = np.fromfile(path, dtype=np.uint8)
     image = cv2.imdecode(data, cv2.IMREAD_UNCHANGED) if data.size else None
     if image is None:
@@ -71,19 +79,20 @@ def read_image(path):
         return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     if image.shape[2] not in (3, 4):
         raise ValueError("expected grayscale, RGB or RGBA pixels")
-    return np.ascontiguousarray(image[..., :3])
+    return np.ascontiguousarray(image if keep_alpha else image[..., :3])
 
 
-def load_input(args):
+def load_input(args, *, direct=False):
     if args.sample:
         if args.image is not None:
             raise ValueError("choose IMAGE or --sample, not both")
         from imageops.sample import chart
         return chart()
     if args.image is not None:
-        return read_image(args.image)
-    if args.lesson == "hw5":
-        return cv2.resize(read_image(ROOT / "HW5" / "duck.png"), (500, 500))
+        return read_image(args.image, keep_alpha=getattr(args, "format", None) == "ascii")
+    if args.lesson == "hw5" or (direct and args.lesson == "rotate"):
+        sample = ROOT / "05-image-rotation" / "examples" / "duck.png"
+        return cv2.resize(read_image(sample), (500, 500))
     if args.lesson in ("hw7", "noise"):
         return np.full((300, 300, 3), 100, np.uint8)
     raise ValueError("provide an image path or use --sample")
@@ -152,8 +161,17 @@ def save(folder, images, histograms, report, ascii_text):
 def validate(args, jobs):
     names = {name for _, name in jobs}
     width = getattr(args, "ascii_width", None)
-    if width is not None and (not 1 <= width <= 512 or args.output is None):
-        raise ValueError("--ascii-width requires --output and a width from 1 to 512")
+    if width is not None and not 1 <= width <= 512:
+        raise ValueError("--ascii-width must be from 1 to 512")
+    if getattr(args, "format", None) == "ascii":
+        if args.show:
+            raise ValueError("text art uses stdout or --output, not --show")
+    else:
+        if width is not None and args.output is None:
+            raise ValueError("--ascii-width requires --output or --format ascii")
+        if names == {"dither"} and (args.ascii_height is not None or args.ramp is not None
+                                    or args.background or args.bayer or args.invert):
+            raise ValueError("text controls require --format ascii")
     if {"denoise", "sharpen"} & names:
         if not 3 <= args.kernel_size <= 63 or args.kernel_size % 2 == 0:
             raise ValueError("kernel size must be odd, between 3 and 63")
@@ -180,6 +198,26 @@ def validate(args, jobs):
                 raise ValueError(f"refusing to overwrite an input or symlink: {path}")
 
 
+def text_output(image, args):
+    from imageops.dither import DEFAULT_RAMP, render_ascii
+
+    columns = args.ascii_width or 80
+    ramp = DEFAULT_RAMP if args.ramp is None else args.ramp
+    background = args.background or "white"
+    text = render_ascii(image, columns, args.ascii_height, ramp=ramp, invert=args.invert,
+                        bayer=args.bayer, background=background)
+    if args.output is None:
+        sys.stdout.write(text)
+        return
+    folder = args.output / args.lesson
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "preview.txt").write_text(text, encoding="ascii", newline="\n")
+    report = {"format": "ascii", "columns": columns, "rows": text.count("\n") + 1,
+              "ramp": ramp, "background": background, "invert": args.invert, "bayer": args.bayer}
+    (folder / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"dither: {folder / 'preview.txt'} ({columns} × {report['rows']} characters)")
+
+
 def main(lesson=None, local_module=None):
     parser = argparse.ArgumentParser(description=__doc__)
     if lesson:
@@ -192,7 +230,7 @@ def main(lesson=None, local_module=None):
             add_options(commands.add_parser(name, description=title), name)
         parser.epilog = "The original hw1–hw5, hw7 and all commands still write the legacy folder names."
     args = parser.parse_args()
-    if lesson in ("hw1", "hw2", "hw3", "hw4") and len(sys.argv) == 1:
+    if LEGACY.get(lesson, lesson) in ("grayscale", "dither", "equalize", "sharpen", "denoise") and len(sys.argv) == 1:
         try:
             args.image = Path(input("Please enter the name of an image file : ").strip())
         except EOFError:
@@ -200,7 +238,10 @@ def main(lesson=None, local_module=None):
     jobs = operations(args.lesson)
     try:
         validate(args, jobs)
-        image = load_input(args)
+        image = load_input(args, direct=lesson is not None)
+        if getattr(args, "format", None) == "ascii":
+            text_output(image, args)
+            return
         denoised = None
         for directory, name in jobs:
             # The comparison already computed both smoothers. Share the selected

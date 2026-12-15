@@ -1,12 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+from pathlib import Path
+
 block_cipher = None
 
 
 a = Analysis(
-    ['HW1.py'],
-    pathex=[],
+    ['grayscale.py'],
+    pathex=[str(Path(SPECPATH).parent)],
     binaries=[],
     datas=[],
     hiddenimports=[],
@@ -28,7 +30,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='HW1',
+    name='grayscale',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

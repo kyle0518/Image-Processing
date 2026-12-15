@@ -152,3 +152,53 @@ footer { flex-wrap: wrap; color: var(--muted); }
   #tools button { flex-basis: 29%; }
   .stage-foot { gap: 4px; }
 }
+
+/* Text art is an exact character grid, not prose. Fit changes the scale only. */
+.formats, .dimensions, .text-buttons {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+}
+.formats { padding: 4px; background: var(--paper); border-radius: 12px; }
+.formats button { border: 0; background: transparent; }
+.formats button[aria-pressed=true] { background: #244d40; }
+#settings .dimensions input, #ramp {
+  width: 100%; padding: 9px 10px; font-size: 1rem;
+  min-height: 44px; border: 1px solid #bfcac0; border-radius: 8px; background: #fff;
+}
+#settings .dimensions input:disabled { color: #435750; background: #edf0eb; }
+#ramp { font-family: ui-monospace, "Liberation Mono", monospace; }
+.ramp-note, .text-options { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ramp-note { margin-top: -10px; }
+.ramp-note p { font-size: .77rem; }
+.ramp-note button { font-size: .8rem; padding: 0 4px; }
+#textActions { display: grid; gap: 8px; grid-column: 1 / -1; }
+#downloadText { border-color: var(--accent); background: var(--accent); }
+#downloadText:hover:not(:disabled) { background: #82280f; }
+#fitText {
+  min-height: 34px; font-size: .78rem; padding: 4px 9px;
+  color: white; border-color: #54746c; background: #2d4441;
+}
+#fitText[aria-pressed=true] { background: var(--bright); color: var(--ink); }
+#fitText:hover:not(:disabled) { color: var(--ink); background: #a9e4a5; }
+#workspace[data-output=ascii] #resultCanvas { display: none; }
+#textStage {
+  position: absolute; inset: 0; background: #fff; color: #111;
+  overflow: auto; overscroll-behavior: contain; cursor: text;
+}
+#textStage[data-fit=true] { overflow: hidden; }
+#textStage[data-paper=black] { background: #111816; color: #f8f9ed; }
+#art {
+  position: absolute; top: 0; left: 0; width: max-content; margin: 0;
+  transform-origin: top left; white-space: pre; overflow-wrap: normal; word-break: normal;
+  font: 16px/1.2 "Liberation Mono", "Courier New", monospace;
+  font-variant-ligatures: none; letter-spacing: 0; text-size-adjust: none;
+  -webkit-text-size-adjust: none; user-select: text; -webkit-user-select: text;
+}
+#workspace[data-portrait=true] canvas { padding: 8px 0; }
+@media (max-width: 740px) {
+  #workspace[data-portrait=true] { height: clamp(244px, min(84vw, 42vh), 378px); }
+  .stage-foot { gap: 6px; flex-wrap: wrap; }
+  #fitText { order: 3; min-height: 40px; }
+}
+@media (min-width: 741px) and (min-height: 740px) {
+  .stage { position: sticky; top: 12px; }
+}

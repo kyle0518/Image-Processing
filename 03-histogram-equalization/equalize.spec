@@ -1,12 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+from pathlib import Path
+
 block_cipher = None
 
 
 a = Analysis(
-    ['HW3.py'],
-    pathex=[],
+    ['equalize.py'],
+    pathex=[str(Path(SPECPATH).parent)],
     binaries=[],
     datas=[],
     hiddenimports=[],
@@ -28,7 +30,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='HW3',
+    name='equalize',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

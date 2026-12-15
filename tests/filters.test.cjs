@@ -115,3 +115,37 @@ test('seeded noise repeats, is bounded and respects zero sigma', () => {
   const variance = redValues.reduce((a, b) => a + (b - mean) ** 2, 0) / redValues.length;
   assert.ok(Math.abs(mean - 128) < 0.3 && Math.abs(Math.sqrt(variance) - 12) < 0.3);
 });
+
+test('ASCII integrates partial cells, composites alpha and keeps final spaces', () => {
+  const {asciiArt} = require('../gallery/filters.js');
+  const source = image(4, 1, i => [
+    [0, 0, 0, 255], [255, 255, 255, 255], [0, 0, 0, 128], [255, 255, 255, 0]
+  ][i]);
+  const original = source.pixels.slice();
+  const options = {columns: 4, rows: 1, ramp: ' #'};
+  assert.equal(asciiArt(source, options).text, '# # ');
+  assert.equal(asciiArt(source, {...options, background: 'black'}).text, ' #  ');
+  assert.equal(asciiArt(source, {...options, invert: true}).text, ' # #');
+  assert.deepEqual(source.pixels, original);
+  assert.equal(asciiArt(mono([0, 255]), {columns: 3, rows: 1, ramp: ' .#'}).text, '#. ');
+  const flat = mono([128]);
+  assert.equal(asciiArt(flat, {...options, rows: 4, bayer: true}).text, '# # \n # #\n# # \n # #');
+  assert.equal(asciiArt(flat, {...options, rows: 4}).text, '    \n    \n    \n    ');
+});
+
+test('ASCII dimensions are independent and bounded with optional cell aspect correction', () => {
+  const {asciiArt} = require('../gallery/filters.js');
+  const source = mono([0, 127, 255, 255, 127, 0], 3);
+  assert.equal(asciiArt(source, {columns: 9, ramp: ' .@'}).rows, 3);
+  for (const [columns, rows] of [[1, 1], [512, 1], [2, 511], [37, 19], [512, 512]]) {
+    const result = asciiArt(source, {columns, rows, ramp: ' .@'});
+    assert.equal(result.text.length, (columns + 1) * rows - 1);
+    assert.equal(result.text.split('\n').length, rows);
+    assert.ok(result.text.split('\n').every(line => line.length === columns));
+  }
+  for (const invalid of [{columns: 513}, {columns: 0}, {rows: 0}, {rows: 3.5}, {rows: 513},
+                         {ramp: ' '}, {ramp: '##'}, {ramp: 'ab\n'}, {ramp: ' .漢'}, {background: 'gray'}]) {
+    assert.throws(() => asciiArt(source, {columns: 10, ramp: ' @', ...invalid}));
+  }
+  assert.throws(() => asciiArt(mono([0,0,0], 1), {columns: 512, ramp: ' @'}), /Auto rows/);
+});

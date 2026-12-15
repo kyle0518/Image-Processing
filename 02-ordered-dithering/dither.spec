@@ -1,12 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+from pathlib import Path
+
 block_cipher = None
 
 
 a = Analysis(
-    ['HW2.py'],
-    pathex=[],
+    ['dither.py'],
+    pathex=[str(Path(SPECPATH).parent)],
     binaries=[],
     datas=[],
     hiddenimports=[],
@@ -28,7 +30,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='HW2',
+    name='dither',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

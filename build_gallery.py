@@ -1,4 +1,4 @@
-"""Build the local editor and Python reference gallery using only a synthetic chart."""
+"""Build the local editor and Python reference gallery with one approved demo image and a generated test chart."""
 
 import argparse
 from pathlib import Path
@@ -40,7 +40,8 @@ def build(destination):
         if not success:
             raise RuntimeError(f"could not encode {label}")
         (destination / f"{label}.png").write_bytes(encoded.tobytes())
-    assets = ("index.html", "style.css", "gallery.js", "filters.js", "editor.js")
+    # No globbing: course inputs, archives and local results never go to Pages.
+    assets = ("index.html", "style.css", "gallery.js", "filters.js", "editor.js", "editor-sample.png")
     for name in assets:
         src = Path(__file__).resolve().parent / "gallery" / name
         if src.is_symlink() or not src.is_file():

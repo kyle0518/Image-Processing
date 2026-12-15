@@ -116,10 +116,68 @@ const ImageFilters = (() => {
     };
   }
 
+  const binaryThresholds = [[0,128,32,160], [192,64,224,96], [48,176,16,144], [240,112,208,80]];
+
+  function autoRows(width, height, columns) {
+    // The preview uses monospace cells approximately twice as tall as wide.
+    return Math.max(1, Math.round(height * columns / (2 * width)));
+  }
+
+  function asciiArt({width, height, pixels}, options) {
+    checkDimensions(width, height);
+    if (!(pixels instanceof Uint8ClampedArray) || pixels.length !== width * height * 4) {
+      throw Error('Expected an 8-bit RGBA image.');
+    }
+    const {columns, ramp, background = 'white', invert = false, bayer = false} = options;
+    validate(columns, 1, 512, 'Columns', true);
+    const rows = options.rows ?? autoRows(width, height, columns);
+    if (rows > 512 && options.rows == null) {
+      throw Error('Auto rows exceeds 512. Reduce the columns or set rows manually.');
+    }
+    validate(rows, 1, 512, 'Rows', true);
+    if (typeof ramp !== 'string' || !/^[ -~]{2,32}$/.test(ramp) || new Set(ramp).size < 2) {
+      throw Error('Use 2–32 printable ASCII characters with at least two different symbols.');
+    }
+    if (!['white', 'black'].includes(background)) throw Error('Choose a white or black background.');
+
+    // Integrate the area covered by each source pixel in the output cell. Integer
+    // coordinates avoid resampling drift for non-integral ratios and tiny files.
+    // Compositing uses dark ink on white, or light ink on black; transparent
+    // pixels need no ink on either background. Never trim spaces from the ramp.
+    const white = background === 'white';
+    const full = 255 * 255 * width * height;
+    const lines = [];
+    for (let y = 0; y < rows; y++) {
+      const top = y * height, bottom = top + height;
+      const firstY = Math.floor(top / rows), lastY = Math.ceil(bottom / rows);
+      let line = '';
+      for (let x = 0; x < columns; x++) {
+        const left = x * width, right = left + width;
+        const firstX = Math.floor(left / columns), lastX = Math.ceil(right / columns);
+        let ink = 0;
+        for (let sy = firstY; sy < lastY; sy++) {
+          const dy = Math.min(bottom, (sy + 1) * rows) - Math.max(top, sy * rows);
+          let at = 4 * (sy * width + firstX);
+          for (let sx = firstX; sx < lastX; sx++, at += 4) {
+            const dx = Math.min(right, (sx + 1) * columns) - Math.max(left, sx * columns);
+            const luminance = gray(pixels, at);
+            ink += (white ? 255 - luminance : luminance) * pixels[at + 3] * dx * dy;
+          }
+        }
+        const scaled = (invert ? full - ink : ink) * (ramp.length - 1);
+        const threshold = bayer ? binaryThresholds[y % 4][x % 4] + 8 : 128;
+        const level = Math.floor(scaled / full) + Number((scaled % full) * 256 >= threshold * full);
+        line += ramp[level];
+      }
+      lines.push(line);
+    }
+    return {columns, rows, text: lines.join('\n')};
+  }
+
   function perPixel({width, height, pixels}, options) {
     const {tool, levels, mode, strength, seed, sigma} = options;
     const thresholds = levels === 2
-      ? [[0,128,32,160], [192,64,224,96], [48,176,16,144], [240,112,208,80]]
+      ? binaryThresholds
       : [[0,56], [84,28]];
     if (tool === 'dither' && ![2, 4].includes(levels)) throw Error('Choose 2 or 4 gray levels.');
     if (tool === 'grayscale' && !['mean', 'luma'].includes(mode)) throw Error('Choose a grayscale method.');
@@ -271,7 +329,7 @@ const ImageFilters = (() => {
     }
   }
 
-  return {apply, checkDimensions, inspectFile, maxBytes};
+  return {apply, asciiArt, autoRows, checkDimensions, inspectFile, maxBytes};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = ImageFilters;
@@ -281,8 +339,12 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     if (data.source) { source = data.source; return; }
     const {id, options} = data;
     try {
-      const result = ImageFilters.apply(source, options);
-      self.postMessage({id, result}, [result.pixels.buffer]);
+      if (options.tool === 'dither' && options.format === 'ascii') {
+        self.postMessage({id, art: ImageFilters.asciiArt(source, options)});
+      } else {
+        const result = ImageFilters.apply(source, options);
+        self.postMessage({id, result}, [result.pixels.buffer]);
+      }
     } catch (error) {
       self.postMessage({id, error: error.message});
     }
