@@ -1,5 +1,7 @@
 # Image Processing Lab
 
+**[Live Demo →](https://kyle0518.github.io/Image-Processing/)** · Try the sample or open a local image.
+
 Dither a photo, straighten a scan or remove speckle noise without sending the image to a server. The **browser editor** previews and exports full-resolution PNGs. The **Python toolkit** runs repeatable comparisons and saves the images, histograms and numerical results.
 
 ## Try the editor
