@@ -1,6 +1,6 @@
 # Image Processing Course Labs
 
-**[Live Demo →](https://kyle0518.github.io/Image-Processing/)** · Try the sample or open a local image.
+**[Live Demo →](https://kyle0518.github.io/image-processing-course-labs/)** · Try the sample or open a local image.
 
 Turn an image into ASCII art, straighten a scan or remove speckle noise without sending it to a server. The **browser editor** exports full-resolution PNGs or plain text. The **Python toolkit** runs repeatable comparisons and saves the images, histograms and numerical results.
 
