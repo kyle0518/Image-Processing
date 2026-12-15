@@ -1,4 +1,4 @@
-# Image Processing Lab
+# Image Processing Course Labs
 
 **[Live Demo →](https://kyle0518.github.io/Image-Processing/)** · Try the sample or open a local image.
 
@@ -166,7 +166,7 @@ python tests/browser_smoke.py
 
 The suites check numerical edge cases, legacy and named CLI output agreement, the static file allowlist and browser behavior at desktop and phone widths. Chromium goes offline after startup, imports generated PNG/JPEG/WebP fixtures, checks error recovery and chained tools, verifies downloaded PNG pixels, and tests exact text dimensions, scrolling, clipboard fallback and TXT bytes. Set `CHROMIUM_PATH` to use an existing browser executable.
 
-For GitHub Pages, select **Settings → Pages → Source: GitHub Actions** and run **Verify and publish Pages** manually on `main`. The [workflow](.github/workflows/pages.yml) runs all three suites before uploading only `dist/`. A push does not publish the site.
+For GitHub Pages, select **Settings → Pages → Source: GitHub Actions** and run **Verify and publish Pages** manually on `main`. The [workflow](.github/workflows/pages.yml) runs all three suites before uploading only `dist/`. Pushes to `main` run the checks without deploying.
 
 For a new operation, include a small numerical example, a regression test and any browser/Python differences. Keep GUI calls out of imports. Run the Python source. The historical [PyInstaller archive](archive/pyinstaller/) is not part of the application or deployment; generated metadata can still mention the original paths. The renamed packaging specs are not covered by these tests.
 
